@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#000000">
+<title>My Money</title>
+<style>
+  * { box-sizing: border-box; font-family: Arial, sans-serif; color: #fff; }
+  body { margin: 0; background: #000; font-size: 15px; }
+  main { max-width: 640px; margin: 0 auto; padding: 16px 16px 60px; }
+  h1 { font-size: 20px; margin: 0; }
+  h2 { font-size: 16px; margin: 28px 0 8px; }
+  input, select, button { background: #000; border: 1px solid #555; border-radius: 6px; padding: 10px; font-size: 16px; }
+  input, select { width: 100%; min-width: 0; }
+  input[type=checkbox] { width: auto; accent-color: #fff; }
+  input[type=date], input[type=time], input[type=month], select { color-scheme: dark; }
+  button { cursor: pointer; }
+  button:hover, button.on { border-color: #fff; }
+  button.on { background: #fff; color: #000; }
+  label { display: block; font-size: 13px; margin: 10px 0 4px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > * { flex: 1; min-width: 0; }
+  .row > .fit { flex: 0 0 auto; }
+  .between { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+  .card { border: 1px solid #333; border-radius: 8px; padding: 12px; margin-top: 8px; }
+  .big { font-size: 34px; font-weight: bold; margin: 4px 0; }
+  .small { font-size: 12px; opacity: .65; }
+  .bar { height: 4px; background: #222; margin-top: 4px; }
+  .bar i { display: block; height: 4px; background: #fff; }
+  .actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+  .actions button { font-size: 13px; padding: 6px 10px; }
+  nav { display: flex; gap: 6px; margin: 16px 0; }
+  nav button { flex: 1; padding: 10px 2px; font-size: 14px; }
+  .hide { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+
+<section id="login" class="hide">
+  <h1>My Money</h1>
+  <label>Email</label><input id="email" type="email" autocomplete="username">
+  <label>Password (6+ characters)</label><input id="pass" type="password" autocomplete="current-password">
+  <div class="row" style="margin-top:12px">
+    <button id="signin">Sign in</button>
+    <button id="signup">Create account</button>
+  </div>
+  <div class="actions"><button id="forgot">Forgot password</button></div>
+</section>
+
+<section id="app" class="hide">
+  <div class="between"><h1>My Money</h1><span class="small" id="sync"></span></div>
+
+  <div class="card">
+    <div class="small">Balance now</div>
+    <div class="big" id="bal"></div>
+    <div class="small" id="balsplit"></div>
+    <div class="small" id="balpeople"></div>
+  </div>
+
+  <nav>
+    <button data-tab="add">Add</button>
+    <button data-tab="list">History</button>
+    <button data-tab="month">Month</button>
+    <button data-tab="people">People</button>
+    <button data-tab="more">More</button>
+  </nav>
+
+  <!-- ADD -->
+  <section data-page="add">
+    <form id="txform">
+      <div class="row">
+        <button type="button" data-type="expense">Spent</button>
+        <button type="button" data-type="income">Received</button>
+        <button type="button" data-type="transfer">Transfer</button>
+      </div>
+      <label>Amount (₹)</label><input id="amount" type="number" inputmode="decimal" step="0.01" min="0.01" required>
+
+      <div id="notTransfer">
+        <label>Payment mode</label>
+        <div class="row"><select id="mode"></select><button type="button" class="fit" data-new="modes">+ New</button></div>
+        <label>Category</label>
+        <div class="row"><select id="cat"></select><button type="button" class="fit" data-new="cats">+ New</button></div>
+      </div>
+
+      <div id="needBox">
+        <label>Was it needed?</label>
+        <div class="row">
+          <button type="button" data-need="yes">Necessary</button>
+          <button type="button" data-need="no">Unnecessary</button>
+        </div>
+      </div>
+
+      <div id="dirBox">
+        <label>Direction</label>
+        <select id="dir">
+          <option value="Bank">Cash to Bank (deposit)</option>
+          <option value="Cash">Bank to Cash (withdrawal)</option>
+        </select>
+      </div>
+
+      <div class="row">
+        <div><label>Date</label><input id="date" type="date" required></div>
+        <div><label>Time done (optional)</label><input id="time" type="time"></div>
+      </div>
+      <label>Note (optional)</label><input id="note" maxlength="200">
+
+      <div class="row" style="margin-top:14px">
+        <button id="save">Save</button>
+        <button type="button" id="cancel" class="fit hide">Cancel</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- HISTORY -->
+  <section data-page="list">
+    <div class="row">
+      <input type="month" class="monthpick">
+      <select id="fneed">
+        <option value="">All</option>
+        <option value="yes">Necessary</option>
+        <option value="no">Unnecessary</option>
+      </select>
+    </div>
+    <input id="search" placeholder="Search note, category, mode" style="margin-top:8px">
+    <div id="history"></div>
+  </section>
+
+  <!-- MONTH -->
+  <section data-page="month">
+    <input type="month" class="monthpick">
+    <div id="summary"></div>
+  </section>
+
+  <!-- PEOPLE -->
+  <section data-page="people">
+    <form id="debtform">
+      <div class="row">
+        <select id="ddir">
+          <option value="owed">They owe me</option>
+          <option value="owe">I owe them</option>
+        </select>
+        <input id="dperson" placeholder="Name" required maxlength="60">
+      </div>
+      <label>Amount (₹)</label><input id="damount" type="number" inputmode="decimal" step="0.01" min="0.01" required>
+      <label>Why</label><input id="dwhy" required maxlength="200">
+      <div class="row">
+        <div><label>Date</label><input id="ddate" type="date" required></div>
+        <div><label>Due date (optional)</label><input id="ddue" type="date"></div>
+      </div>
+      <label><input type="checkbox" id="dmoved" checked> Money moved in or out of my account now</label>
+      <select id="dmode"></select>
+      <button style="width:100%;margin-top:12px">Add</button>
+    </form>
+    <div id="debts"></div>
+  </section>
+
+  <!-- MORE -->
+  <section data-page="more">
+    <h2>Starting balance</h2>
+    <div class="small">What you had before your first entry here.</div>
+    <div class="row">
+      <div><label>Bank (₹)</label><input id="openBank" type="number" step="0.01"></div>
+      <div><label>Cash (₹)</label><input id="openCash" type="number" step="0.01"></div>
+    </div>
+    <div class="actions"><button id="saveOpen">Save starting balance</button></div>
+
+    <h2>Tally check</h2>
+    <div class="small">Type what you actually have right now.</div>
+    <div class="row">
+      <select id="tacc"><option>Bank</option><option>Cash</option></select>
+      <input id="tactual" type="number" step="0.01" placeholder="Actual ₹">
+      <button class="fit" id="tally">Check</button>
+    </div>
+    <div id="tresult"></div>
+
+    <h2>Monthly budget</h2>
+    <div class="row"><input id="budget" type="number" min="0" step="1" placeholder="₹ per month"><button class="fit" id="saveBudget">Save</button></div>
+
+    <h2>Categories and modes</h2>
+    <div id="lists"></div>
+
+    <h2>Backup</h2>
+    <div class="actions">
+      <button id="csv">Download CSV (Excel)</button>
+      <button id="json">Download full backup</button>
+      <button id="logout">Sign out</button>
+    </div>
+  </section>
+</section>
+
+<div id="setup" class="hide">
+  <h1>Almost there</h1>
+  <p>Paste your Firebase config into this file (search for PASTE_HERE), then reload.</p>
+</div>
+</main>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/12.13.0/firebase-app.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword,
+         sendPasswordResetEmail, signOut } from "https://www.gstatic.com/firebasejs/12.13.0/firebase-auth.js";
+import { initializeFirestore, persistentLocalCache, collection, doc, setDoc, deleteDoc,
+         onSnapshot, writeBatch } from "https://www.gstatic.com/firebasejs/12.13.0/firebase-firestore.js";
+
+// ====== STEP: replace this whole object with yours from the Firebase console ======
+const firebaseConfig = {
+  apiKey: "PASTE_HERE",
+  authDomain: "PASTE_HERE",
+  projectId: "PASTE_HERE",
+  appId: "PASTE_HERE"
+};
+// ==================================================================================
+
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const show = (el, yes) => el.classList.toggle("hide", !yes);
+
+if (firebaseConfig.apiKey === "PASTE_HERE") {
+  show($("#setup"), true);
+  throw new Error("Firebase config missing");
+}
+
+const fb = initializeApp(firebaseConfig);
+const auth = getAuth(fb);
+const db = initializeFirestore(fb, { localCache: persistentLocalCache() });
+
+const DEFAULTS = {
+  cats: ["Food", "Travel", "Gym", "Medicine", "Trip", "College", "Stationery", "Shopping",
+         "Recharge & bills", "Rent", "Entertainment", "Pocket money", "Salary / stipend", "Other"],
+  modes: ["UPI", "Cash", "Debit card", "Credit card", "Net banking"],
+  openBank: 0, openCash: 0, budget: 0
+};
+let uid, txs = [], debts = [], settings = { ...DEFAULTS }, unsubs = [];
+let type = "expense", need = "yes", editing = null;
+
+// ---------- helpers ----------
+// Money is stored in paise (whole numbers) so totals never drift.
+const toPaise = v => Math.round(Number(v || 0) * 100);
+const fmt = p => (p < 0 ? "-" : "") + "₹" + (Math.abs(p) / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 });
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pad = n => String(n).padStart(2, "0");
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
+const account = mode => mode === "Cash" ? "Cash" : "Bank";
+const newId = () => doc(collection(db, "x")).id;
+const ref = (col, id) => doc(db, "users", uid, col, id);
+const fail = e => alert("Could not save: " + e.message);
+// Writes are not awaited, so the app keeps working offline and syncs later.
+const put = (col, id, data) => { setDoc(ref(col, id), data).catch(fail); };
+
+// Effect of one entry on an account
+function effect(t, acc) {
+  if (t.type === "transfer") return t.to === acc ? t.amount : -t.amount;
+  if (account(t.mode) !== acc) return 0;
+  if (t.type === "expense") return -t.amount;
+  if (t.type === "income") return t.amount;
+  return t.sign * t.amount; // loan or adjustment
+}
+const openOf = acc => acc === "Bank" ? settings.openBank : settings.openCash;
+const balance = (acc, before) => txs.reduce((s, t) => s + (!before || t.date < before ? effect(t, acc) : 0), openOf(acc));
+const paidOn = d => txs.filter(t => t.debtId === d.id && t.role === "repay").reduce((s, t) => s + t.amount, 0);
+const month = () => $(".monthpick").value;
+const inMonth = () => txs.filter(t => t.date.startsWith(month()));
+const sortNewest = (a, b) => (b.date + (b.time || "")).localeCompare(a.date + (a.time || "")) || b.recorded - a.recorded;
+
+// ---------- login ----------
+const creds = () => [$("#email").value.trim(), $("#pass").value];
+const authErr = e => alert(e.message.replace("Firebase: ", ""));
+$("#signin").onclick = () => signInWithEmailAndPassword(auth, ...creds()).catch(authErr);
+$("#signup").onclick = () => createUserWithEmailAndPassword(auth, ...creds()).catch(authErr);
+$("#forgot").onclick = () => sendPasswordResetEmail(auth, creds()[0]).then(() => alert("Reset link sent. Check spam too.")).catch(authErr);
+$("#logout").onclick = () => signOut(auth);
+
+onAuthStateChanged(auth, user => {
+  unsubs.forEach(u => u()); unsubs = [];
+  show($("#login"), !user);
+  show($("#app"), !!user);
+  txs = []; debts = []; settings = { ...DEFAULTS };
+  if (!user) return;
+  uid = user.uid;
+  const onErr = e => alert("Database error: " + e.message);
+  unsubs.push(onSnapshot(collection(db, "users", uid, "tx"), { includeMetadataChanges: true }, s => {
+    txs = s.docs.map(d => ({ ...d.data(), id: d.id }));
+    $("#sync").textContent = s.metadata.hasPendingWrites ? "Waiting to sync" : s.metadata.fromCache ? "Offline copy" : "Synced";
+    render();
+  }, onErr));
+  unsubs.push(onSnapshot(collection(db, "users", uid, "debts"), s => {
+    debts = s.docs.map(d => ({ ...d.data(), id: d.id })); render();
+  }, onErr));
+  unsubs.push(onSnapshot(ref("meta", "settings"), s => {
+    settings = { ...DEFAULTS, ...s.data() };
+    fillSettings(); render();
+  }, onErr));
+  resetForm();
+});
+
+// Settings are saved with merge so one change never wipes another
+const saveSettings = part => setDoc(ref("meta", "settings"), part, { merge: true }).catch(fail);
+
+function options(sel, list) {
+  const old = sel.value;
+  sel.innerHTML = list.map(x => `<option>${esc(x)}</option>`).join("");
+  if (list.includes(old)) sel.value = old;
+}
+function fillSettings() {
+  options($("#cat"), settings.cats);
+  options($("#mode"), settings.modes);
+  options($("#dmode"), settings.modes);
+  $("#openBank").value = settings.openBank / 100;
+  $("#openCash").value = settings.openCash / 100;
+  $("#budget").value = settings.budget ? settings.budget / 100 : "";
+}
+
+// ---------- tabs ----------
+function tab(name) {
+  $$("[data-page]").forEach(p => show(p, p.dataset.page === name));
+  $$("[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
+}
+$$("[data-tab]").forEach(b => b.onclick = () => tab(b.dataset.tab));
+tab("add");
+$$(".monthpick").forEach(i => {
+  i.value = today().slice(0, 7);
+  i.onchange = () => { $$(".monthpick").forEach(o => o.value = i.value || today().slice(0, 7)); render(); };
+});
+$("#ddate").value = today();
+$("#search").oninput = () => render();
+$("#fneed").onchange = () => render();
+
+// ---------- add / edit ----------
+function setType(t) {
+  type = t;
+  $$("[data-type]").forEach(b => b.classList.toggle("on", b.dataset.type === t));
+  show($("#notTransfer"), t !== "transfer");
+  show($("#needBox"), t === "expense");
+  show($("#dirBox"), t === "transfer");
+}
+function setNeed(n) {
+  need = n;
+  $$("[data-need]").forEach(b => b.classList.toggle("on", b.dataset.need === n));
+}
+$$("[data-type]").forEach(b => b.onclick = () => setType(b.dataset.type));
+$$("[data-need]").forEach(b => b.onclick = () => setNeed(b.dataset.need));
+$$("[data-new]").forEach(b => b.onclick = () => {
+  const key = b.dataset.new;
+  const name = (prompt(key === "cats" ? "New category name" : "New payment mode") || "").trim().slice(0, 30);
+  if (!name) return;
+  const found = settings[key].find(x => x.toLowerCase() === name.toLowerCase());
+  if (!found) saveSettings({ [key]: (settings[key] = [...settings[key], name]) });
+  fillSettings();
+  $(key === "cats" ? "#cat" : "#mode").value = found || name;
+});
+
+function resetForm() {
+  editing = null;
+  $("#amount").value = $("#note").value = $("#time").value = "";
+  $("#date").value = today();
+  $("#save").textContent = "Save";
+  show($("#cancel"), false);
+  setType("expense"); setNeed("yes");
+}
+$("#cancel").onclick = () => { resetForm(); tab("list"); };
+
+$("#txform").onsubmit = e => {
+  e.preventDefault();
+  const amount = toPaise($("#amount").value);
+  if (amount <= 0) return alert("Enter an amount above 0");
+  const t = { type, amount, date: $("#date").value, time: $("#time").value, note: $("#note").value.trim(),
+              recorded: editing ? editing.recorded : Date.now() };
+  if (editing) t.edited = Date.now();
+  if (type === "transfer") t.to = $("#dir").value;
+  else { t.mode = $("#mode").value; t.cat = $("#cat").value; }
+  if (type === "expense") t.need = need;
+  put("tx", editing ? editing.id : newId(), t);
+  const wasEdit = !!editing;
+  resetForm();
+  if (wasEdit) return tab("list");
+  $("#save").textContent = "Saved ✓";
+  setTimeout(() => { if (!editing) $("#save").textContent = "Save"; }, 1500);
+};
+
+function edit(id) {
+  const t = txs.find(x => x.id === id);
+  resetForm(); editing = t; setType(t.type);
+  $("#amount").value = t.amount / 100;
+  $("#date").value = t.date;
+  $("#time").value = t.time || "";
+  $("#note").value = t.note || "";
+  if (t.type === "transfer") $("#dir").value = t.to;
+  else {
+    // keep old values selectable even if since removed from the lists
+    options($("#mode"), [...new Set([...settings.modes, t.mode])]); $("#mode").value = t.mode;
+    options($("#cat"), [...new Set([...settings.cats, t.cat])]); $("#cat").value = t.cat;
+  }
+  if (t.need) setNeed(t.need);
+  $("#save").textContent = "Update";
+  show($("#cancel"), true);
+  tab("add"); scrollTo(0, 0);
+}
+
+// ---------- people ----------
+$("#dmoved").onchange = e => show($("#dmode"), e.target.checked);
+$("#debtform").onsubmit = e => {
+  e.preventDefault();
+  const d = { dir: $("#ddir").value, person: $("#dperson").value.trim(), amount: toPaise($("#damount").value),
+              why: $("#dwhy").value.trim(), date: $("#ddate").value, due: $("#ddue").value, recorded: Date.now() };
+  if (d.amount <= 0) return alert("Enter an amount above 0");
+  const id = newId(), batch = writeBatch(db);
+  batch.set(ref("debts", id), d);
+  if ($("#dmoved").checked) batch.set(ref("tx", newId()), {
+    type: "loan", role: "give", debtId: id, sign: d.dir === "owed" ? -1 : 1, amount: d.amount,
+    mode: $("#dmode").value, cat: d.dir === "owed" ? "Lent" : "Borrowed",
+    note: `${d.person}: ${d.why}`, date: d.date, time: "", recorded: Date.now()
+  });
+  batch.commit().catch(fail);
+  $("#dperson").value = $("#damount").value = $("#dwhy").value = $("#ddue").value = "";
+};
+
+function settle(id) {
+  const d = debts.find(x => x.id === id), left = d.amount - paidOn(d);
+  const input = prompt(`Amount ${d.dir === "owed" ? "received from" : "paid to"} ${d.person}`, left / 100);
+  if (input === null) return;
+  const amount = toPaise(input);
+  if (!(amount > 0 && amount <= left)) return alert(`Enter an amount up to ${fmt(left)}`);
+  const m = prompt(`Payment mode (${settings.modes.join(", ")})`, "UPI");
+  if (m === null) return;
+  const mode = settings.modes.find(x => x.toLowerCase() === m.trim().toLowerCase());
+  if (!mode) return alert("That mode is not in your list");
+  put("tx", newId(), { type: "loan", role: "repay", debtId: id, sign: d.dir === "owed" ? 1 : -1, amount, mode,
+    cat: d.dir === "owed" ? "Got back" : "Paid back", note: `${d.person}: ${d.why}`,
+    date: today(), time: "", recorded: Date.now() });
+}
+
+function removeDebt(id) {
+  if (!confirm("Delete this record AND its linked money entries? Your balance will change.")) return;
+  const batch = writeBatch(db);
+  batch.delete(ref("debts", id));
+  txs.filter(t => t.debtId === id).forEach(t => batch.delete(ref("tx", t.id)));
+  batch.commit().catch(fail);
+}
+
+// ---------- tally, settings, export ----------
+$("#saveOpen").onclick = () => { saveSettings({ openBank: toPaise($("#openBank").value), openCash: toPaise($("#openCash").value) }); alert("Saved"); };
+$("#saveBudget").onclick = () => { saveSettings({ budget: toPaise($("#budget").value) }); alert("Saved"); };
+
+$("#tally").onclick = () => {
+  if ($("#tactual").value === "") return;
+  const acc = $("#tacc").value, diff = toPaise($("#tactual").value) - balance(acc);
+  const box = $("#tresult");
+  if (!diff) return box.innerHTML = `<div class="card">Tallied ✓</div>`;
+  box.innerHTML = `<div class="card">You have ${fmt(Math.abs(diff))} ${diff > 0 ? "more" : "less"} than recorded.
+    Check for a missed entry first.<div class="actions"><button id="fix">Add adjustment</button></div></div>`;
+  $("#fix").onclick = () => {
+    put("tx", newId(), { type: "adjust", sign: Math.sign(diff), amount: Math.abs(diff), mode: acc === "Cash" ? "Cash" : "UPI",
+      cat: "Adjustment", note: "Tally correction (" + acc + ")", date: today(), time: "", recorded: Date.now() });
+    box.innerHTML = `<div class="card">Adjusted ✓</div>`;
+  };
+};
+
+function download(name, text, mime) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: mime }));
+  a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+$("#csv").onclick = () => {
+  const cell = v => {
+    let s = String(v ?? "");
+    if (/^[=+\-@]/.test(s) && isNaN(s)) s = "'" + s; // stops Excel running text as a formula
+    return `"${s.replace(/"/g, '""')}"`;
+  };
+  const rows = [["Date", "Time done", "Recorded at", "Type", "Amount", "Bank change", "Cash change", "Mode", "Category", "Necessary", "Note"],
+    ...[...txs].sort(sortNewest).map(t => [t.date, t.time, new Date(t.recorded).toLocaleString("en-IN"), t.type, t.amount / 100,
+      effect(t, "Bank") / 100, effect(t, "Cash") / 100, t.mode || "", t.cat || "", t.need || "", t.note])];
+  download(`money-${today()}.csv`, "\ufeff" + rows.map(r => r.map(cell).join(",")).join("\n"), "text/csv");
+};
+$("#json").onclick = () => download(`money-backup-${today()}.json`, JSON.stringify({ settings, txs, debts }, null, 2), "application/json");
+
+// ---------- drawing ----------
+function render() {
+  const bank = balance("Bank"), cash = balance("Cash");
+  $("#bal").textContent = fmt(bank + cash);
+  $("#balsplit").textContent = `Bank ${fmt(bank)}  |  Cash ${fmt(cash)}`;
+  const pending = dir => debts.filter(d => d.dir === dir).reduce((s, d) => s + d.amount - paidOn(d), 0);
+  $("#balpeople").textContent = `To receive ${fmt(pending("owed"))}  |  To pay ${fmt(pending("owe"))}`;
+  renderHistory(); renderMonth(); renderDebts(); renderLists();
+}
+
+function renderHistory() {
+  const q = $("#search").value.toLowerCase(), f = $("#fneed").value;
+  const list = inMonth().filter(t => (!f || t.need === f) &&
+    `${t.note} ${t.cat || "transfer"} ${t.mode || ""}`.toLowerCase().includes(q)).sort(sortNewest);
+  $("#history").innerHTML = list.map(t => {
+    const sign = t.type === "transfer" ? "" : (effect(t, account(t.mode)) < 0 ? "- " : "+ ");
+    const title = t.type === "transfer" ? (t.to === "Bank" ? "Cash to Bank" : "Bank to Cash") : t.cat;
+    const needText = t.need ? (t.need === "yes" ? " · Necessary" : " · Unnecessary") : "";
+    const canEdit = ["expense", "income", "transfer"].includes(t.type);
+    return `<div class="card">
+      <div class="between"><b>${esc(title)}</b><b>${sign}${fmt(t.amount)}</b></div>
+      <div>${esc(t.note)}</div>
+      <div class="small">${esc(t.date)}${t.time ? " " + esc(t.time) : ""}${t.mode ? " · " + esc(t.mode) : ""}${needText}</div>
+      <div class="small">Recorded ${new Date(t.recorded).toLocaleString("en-IN")}${t.edited ? " · edited" : ""}</div>
+      <div class="actions">${canEdit ? `<button data-edit="${t.id}">Edit</button>` : ""}<button data-del="${t.id}">Delete</button></div>
+    </div>`;
+  }).join("") || `<p class="small">Nothing here yet.</p>`;
+}
+
+function breakdown(title, list, key) {
+  const sums = {};
+  list.forEach(t => sums[t[key]] = (sums[t[key]] || 0) + t.amount);
+  const total = list.reduce((s, t) => s + t.amount, 0);
+  if (!total) return "";
+  return `<h2>${title}</h2>` + Object.entries(sums).sort((a, b) => b[1] - a[1]).map(([name, v]) =>
+    `<div style="margin-top:10px"><div class="between"><span>${esc(name)}</span><span>${fmt(v)} (${Math.round(v / total * 100)}%)</span></div>
+     <div class="bar"><i style="width:${v / total * 100}%"></i></div></div>`).join("");
+}
+
+function renderMonth() {
+  const list = inMonth(), start = month() + "-01";
+  const spent = list.filter(t => t.type === "expense"), got = list.filter(t => t.type === "income");
+  const sum = a => a.reduce((s, t) => s + t.amount, 0);
+  const net = f => list.filter(f).reduce((s, t) => s + effect(t, "Bank") + effect(t, "Cash"), 0);
+  const opening = balance("Bank", start) + balance("Cash", start);
+  const loans = net(t => t.type === "loan"), adj = net(t => t.type === "adjust");
+  const line = (a, b) => `<div class="between"><span>${a}</span><span>${b}</span></div>`;
+  let html = `<div class="card">
+    ${line("Opening balance", fmt(opening))}
+    ${line("+ Received", fmt(sum(got)))}
+    ${line("- Spent", fmt(sum(spent)))}
+    ${line("Lending / borrowing", fmt(loans))}
+    ${line("Adjustments", fmt(adj))}
+    ${line("<b>Closing balance</b>", "<b>" + fmt(opening + sum(got) - sum(spent) + loans + adj) + "</b>")}
+  </div>`;
+  if (settings.budget) {
+    const left = settings.budget - sum(spent);
+    html += `<div class="card">${line("Budget " + fmt(settings.budget), left >= 0 ? fmt(left) + " left" : fmt(-left) + " over")}
+      <div class="bar"><i style="width:${Math.min(100, sum(spent) / settings.budget * 100)}%"></i></div></div>`;
+  }
+  html += breakdown("Spending by category", spent, "cat");
+  html += breakdown("Necessary vs unnecessary", spent.map(t => ({ ...t, n: t.need === "yes" ? "Necessary" : "Unnecessary" })), "n");
+  html += breakdown("Spending by mode", spent, "mode");
+  $("#summary").innerHTML = html;
+}
+
+function renderDebts() {
+  const rows = debts.map(d => ({ ...d, left: d.amount - paidOn(d) }))
+    .sort((a, b) => (a.left <= 0) - (b.left <= 0) || b.recorded - a.recorded);
+  $("#debts").innerHTML = rows.map(d => `<div class="card">
+      <div class="between"><b>${esc(d.person)}</b><b>${fmt(Math.max(d.left, 0))}</b></div>
+      <div>${esc(d.why)}</div>
+      <div class="small">${d.dir === "owed" ? "Owes me" : "I owe"} ${fmt(d.amount)} · ${esc(d.date)}${d.due ? " · due " + esc(d.due) : ""}
+      ${d.left <= 0 ? " · SETTLED" : d.due && d.due < today() ? " · OVERDUE" : ""}</div>
+      <div class="actions">
+        ${d.left > 0 ? `<button data-settle="${d.id}">${d.dir === "owed" ? "Got money" : "I paid"}</button>` : ""}
+        ${d.left > 0 && d.dir === "owed" ? `<button data-remind="${d.id}">Copy reminder</button>` : ""}
+        <button data-deldebt="${d.id}">Delete</button>
+      </div></div>`).join("");
+}
+
+function renderLists() {
+  const block = (key, title) => `<div class="small" style="margin-top:8px">${title} (tap to remove)</div><div class="actions">` +
+    settings[key].map((x, i) => `<button data-remove="${key}" data-i="${i}">${esc(x)} ×</button>`).join("") + "</div>";
+  $("#lists").innerHTML = block("cats", "Categories") + block("modes", "Payment modes");
+}
+
+// ---------- clicks on generated buttons ----------
+document.addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  const x = b.dataset;
+  if (x.edit) edit(x.edit);
+  if (x.del && confirm("Delete this entry?")) deleteDoc(ref("tx", x.del)).catch(fail);
+  if (x.settle) settle(x.settle);
+  if (x.deldebt) removeDebt(x.deldebt);
+  if (x.remind) {
+    const d = debts.find(r => r.id === x.remind);
+    navigator.clipboard.writeText(`Hey ${d.person}, a reminder about ${fmt(d.amount - paidOn(d))} for ${d.why}. Please send it when you can.`)
+      .then(() => alert("Reminder copied"));
+  }
+  if (x.remove && settings[x.remove].length > 1 && confirm("Remove it? Old entries keep it.")) {
+    saveSettings({ [x.remove]: settings[x.remove].filter((_, i) => i !== Number(x.i)) });
+  }
+});
+</script>
+</body>
+</html>
