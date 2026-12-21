@@ -75,13 +75,39 @@
         <button type="button" data-type="income">Received</button>
         <button type="button" data-type="transfer">Transfer</button>
       </div>
-      <label>Amount (₹)</label><input id="amount" type="number" inputmode="decimal" step="0.01" min="0.01" required>
+      <div id="whoBox">
+        <label>Who paid?</label>
+        <div class="row">
+          <button type="button" data-who="me">Only for me</button>
+          <button type="button" data-who="others">I paid for others</button>
+          <button type="button" data-who="friend">Friend paid for me</button>
+        </div>
+      </div>
+      <label id="amountLabel">Amount (₹)</label><input id="amount" type="number" inputmode="decimal" step="0.01" min="0.01" required>
 
       <div id="notTransfer">
-        <label>Payment mode</label>
-        <div class="row"><select id="mode"></select><button type="button" class="fit" data-new="modes">+ New</button></div>
+        <div id="modeBox">
+          <label>Payment mode</label>
+          <div class="row"><select id="mode"></select><button type="button" class="fit" data-new="modes">+ New</button></div>
+        </div>
         <label>Category</label>
         <div class="row"><select id="cat"></select><button type="button" class="fit" data-new="cats">+ New</button></div>
+      </div>
+
+      <div id="friendBox">
+        <label>Who paid for you?</label><input id="payer" placeholder="Friend's name" maxlength="60">
+        <div class="small" style="margin-top:4px">Your balance stays the same. This is added to what you owe.</div>
+      </div>
+
+      <div id="splitBox">
+        <label>Who will pay you back, and how much?</label>
+        <div id="shares"></div>
+        <div class="actions">
+          <button type="button" id="addShare">+ Friend</button>
+          <button type="button" id="splitMe">Split equally with me</button>
+          <button type="button" id="splitThem">All of it is theirs</button>
+        </div>
+        <div class="small" id="myshare" style="margin-top:6px"></div>
       </div>
 
       <div id="needBox">
@@ -149,8 +175,8 @@
         <div><label>Date</label><input id="ddate" type="date" required></div>
         <div><label>Due date (optional)</label><input id="ddue" type="date"></div>
       </div>
-      <label><input type="checkbox" id="dmoved" checked> Money moved in or out of my account now</label>
-      <select id="dmode"></select>
+      <label><input type="checkbox" id="dmoved"> Also change my balance (cash was lent or borrowed just now)</label>
+      <select id="dmode" class="hide"></select>
       <button style="width:100%;margin-top:12px">Add</button>
     </form>
     <div id="debts"></div>
@@ -200,7 +226,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.13.0/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword,
          sendPasswordResetEmail, signOut } from "https://www.gstatic.com/firebasejs/12.13.0/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, collection, doc, setDoc, deleteDoc,
+import { initializeFirestore, persistentLocalCache, collection, doc, setDoc,
          onSnapshot, writeBatch } from "https://www.gstatic.com/firebasejs/12.13.0/firebase-firestore.js";
 
 // ====== STEP: replace this whole object with yours from the Firebase console ======
@@ -234,7 +260,7 @@ const DEFAULTS = {
   openBank: 0, openCash: 0, budget: 0
 };
 let uid, txs = [], debts = [], settings = { ...DEFAULTS }, unsubs = [];
-let type = "expense", need = "yes", editing = null;
+let type = "expense", need = "yes", who = "me", editing = null;
 
 // ---------- helpers ----------
 // Money is stored in paise (whole numbers) so totals never drift.
@@ -253,6 +279,7 @@ const put = (col, id, data) => { setDoc(ref(col, id), data).catch(fail); };
 // Effect of one entry on an account
 function effect(t, acc) {
   if (t.type === "transfer") return t.to === acc ? t.amount : -t.amount;
+  if (t.by) return 0; // a friend paid, so no money left my account
   if (account(t.mode) !== acc) return 0;
   if (t.type === "expense") return -t.amount;
   if (t.type === "income") return t.amount;
@@ -261,6 +288,9 @@ function effect(t, acc) {
 const openOf = acc => acc === "Bank" ? settings.openBank : settings.openCash;
 const balance = (acc, before) => txs.reduce((s, t) => s + (!before || t.date < before ? effect(t, acc) : 0), openOf(acc));
 const paidOn = d => txs.filter(t => t.debtId === d.id && t.role === "repay").reduce((s, t) => s + t.amount, 0);
+const linked = id => debts.filter(d => d.txId === id);
+// My own part of an expense (the bill minus what friends will return)
+const myShare = t => t.by ? t.amount : t.amount - linked(t.id).reduce((s, d) => s + d.amount, 0);
 const month = () => $(".monthpick").value;
 const inMonth = () => txs.filter(t => t.date.startsWith(month()));
 const sortNewest = (a, b) => (b.date + (b.time || "")).localeCompare(a.date + (a.time || "")) || b.recorded - a.recorded;
@@ -335,12 +365,55 @@ function setType(t) {
   show($("#notTransfer"), t !== "transfer");
   show($("#needBox"), t === "expense");
   show($("#dirBox"), t === "transfer");
+  show($("#whoBox"), t === "expense");
+  setWho(who);
+}
+function setWho(w) {
+  who = w;
+  const w2 = type === "expense" ? w : "me";
+  $$("[data-who]").forEach(b => b.classList.toggle("on", b.dataset.who === w));
+  show($("#modeBox"), w2 !== "friend");
+  show($("#friendBox"), w2 === "friend");
+  show($("#splitBox"), w2 === "others");
+  $("#amountLabel").textContent = w2 === "others" ? "Total you paid (₹)" : w2 === "friend" ? "Your share that you owe (₹)" : "Amount (₹)";
+  if (w2 === "others" && !shareRows().length) addShare();
+  showMyShare();
+}
+const shareRows = () => $$("#shares > div");
+function addShare(name = "", amount = "", id = "") {
+  const row = document.createElement("div");
+  row.className = "row";
+  row.style.marginBottom = "6px";
+  row.dataset.id = id;
+  row.innerHTML = `<input placeholder="Friend's name" maxlength="60"><input type="number" inputmode="decimal" step="0.01" min="0" placeholder="₹"><button type="button" class="fit">×</button>`;
+  const [n, a] = row.querySelectorAll("input");
+  n.value = name; a.value = amount; a.oninput = showMyShare;
+  row.querySelector("button").onclick = () => { row.remove(); showMyShare(); };
+  $("#shares").append(row);
+}
+function showMyShare() {
+  const others = shareRows().reduce((s, r) => s + toPaise(r.querySelectorAll("input")[1].value), 0);
+  const mine = toPaise($("#amount").value) - others;
+  $("#myshare").textContent = `To get back ${fmt(others)}  |  Your share ${fmt(mine)}`;
+}
+function splitEqually(includeMe) {
+  const rows = shareRows(), total = toPaise($("#amount").value);
+  if (!total || !rows.length) return alert("Enter the total and add your friends first");
+  const each = Math.floor(total / (rows.length + (includeMe ? 1 : 0)));
+  let extra = includeMe ? 0 : total - each * rows.length; // leftover paise
+  rows.forEach(r => { r.querySelectorAll("input")[1].value = (each + (extra-- > 0 ? 1 : 0)) / 100; });
+  showMyShare();
 }
 function setNeed(n) {
   need = n;
   $$("[data-need]").forEach(b => b.classList.toggle("on", b.dataset.need === n));
 }
 $$("[data-type]").forEach(b => b.onclick = () => setType(b.dataset.type));
+$$("[data-who]").forEach(b => b.onclick = () => setWho(b.dataset.who));
+$("#addShare").onclick = () => { addShare(); showMyShare(); };
+$("#splitMe").onclick = () => splitEqually(true);
+$("#splitThem").onclick = () => splitEqually(false);
+$("#amount").oninput = showMyShare;
 $$("[data-need]").forEach(b => b.onclick = () => setNeed(b.dataset.need));
 $$("[data-new]").forEach(b => b.onclick = () => {
   const key = b.dataset.new;
@@ -358,6 +431,7 @@ function resetForm() {
   $("#date").value = today();
   $("#save").textContent = "Save";
   show($("#cancel"), false);
+  $("#payer").value = ""; $("#shares").innerHTML = ""; who = "me";
   setType("expense"); setNeed("yes");
 }
 $("#cancel").onclick = () => { resetForm(); tab("list"); };
@@ -369,10 +443,40 @@ $("#txform").onsubmit = e => {
   const t = { type, amount, date: $("#date").value, time: $("#time").value, note: $("#note").value.trim(),
               recorded: editing ? editing.recorded : Date.now() };
   if (editing) t.edited = Date.now();
+  const id = editing ? editing.id : newId();
+  const w = type === "expense" ? who : "me";
   if (type === "transfer") t.to = $("#dir").value;
-  else { t.mode = $("#mode").value; t.cat = $("#cat").value; }
+  else { t.cat = $("#cat").value; t.mode = w === "friend" ? "" : $("#mode").value; }
   if (type === "expense") t.need = need;
-  put("tx", editing ? editing.id : newId(), t);
+
+  // who owes whom because of this entry
+  let people = [];
+  if (w === "friend") {
+    t.by = $("#payer").value.trim();
+    if (!t.by) return alert("Enter your friend's name");
+    const old = linked(id).find(d => d.dir === "owe");
+    people = [{ id: old ? old.id : newId(), dir: "owe", person: t.by, amount }];
+  }
+  if (w === "others") {
+    people = shareRows().map(r => {
+      const [n, a] = r.querySelectorAll("input");
+      return { id: r.dataset.id || newId(), dir: "owed", person: n.value.trim(), amount: toPaise(a.value) };
+    });
+    if (!people.length || people.some(p => !p.person || p.amount <= 0)) return alert("Fill in each friend's name and amount");
+    if (people.reduce((s, p) => s + p.amount, 0) > amount) return alert("Friends' amounts are more than the total");
+  }
+  const olds = linked(id);
+  const broken = olds.find(o => paidOn(o) > 0 && !people.some(p => p.id === o.id && p.dir === o.dir && p.amount >= paidOn(o)));
+  if (broken) return alert(`${broken.person} already has a repayment of ${fmt(paidOn(broken))}. Keep them, with at least that amount.`);
+
+  const batch = writeBatch(db);
+  batch.set(ref("tx", id), t);
+  olds.filter(o => !people.some(p => p.id === o.id)).forEach(o => batch.delete(ref("debts", o.id)));
+  people.forEach(({ id: pid, ...p }) => {
+    const old = olds.find(o => o.id === pid);
+    batch.set(ref("debts", pid), { ...p, txId: id, why: t.note || t.cat, date: t.date, due: "", recorded: old ? old.recorded : t.recorded });
+  });
+  batch.commit().catch(fail);
   const wasEdit = !!editing;
   resetForm();
   if (wasEdit) return tab("list");
@@ -390,10 +494,16 @@ function edit(id) {
   if (t.type === "transfer") $("#dir").value = t.to;
   else {
     // keep old values selectable even if since removed from the lists
-    options($("#mode"), [...new Set([...settings.modes, t.mode])]); $("#mode").value = t.mode;
+    if (t.mode) { options($("#mode"), [...new Set([...settings.modes, t.mode])]); $("#mode").value = t.mode; }
     options($("#cat"), [...new Set([...settings.cats, t.cat])]); $("#cat").value = t.cat;
   }
   if (t.need) setNeed(t.need);
+  if (t.by) { $("#payer").value = t.by; setWho("friend"); }
+  else {
+    const friends = linked(id);
+    friends.forEach(d => addShare(d.person, d.amount / 100, d.id));
+    if (friends.length) setWho("others");
+  }
   $("#save").textContent = "Update";
   show($("#cancel"), true);
   tab("add"); scrollTo(0, 0);
@@ -430,6 +540,19 @@ function settle(id) {
   put("tx", newId(), { type: "loan", role: "repay", debtId: id, sign: d.dir === "owed" ? 1 : -1, amount, mode,
     cat: d.dir === "owed" ? "Got back" : "Paid back", note: `${d.person}: ${d.why}`,
     date: today(), time: "", recorded: Date.now() });
+}
+
+function removeTx(id) {
+  const mine = linked(id);
+  const repaid = mine.some(d => paidOn(d) > 0);
+  if (!confirm(mine.length ? `Delete this entry and its People records${repaid ? " AND their repayments" : ""}?` : "Delete this entry?")) return;
+  const batch = writeBatch(db);
+  batch.delete(ref("tx", id));
+  mine.forEach(d => {
+    batch.delete(ref("debts", d.id));
+    txs.filter(t => t.debtId === d.id).forEach(t => batch.delete(ref("tx", t.id)));
+  });
+  batch.commit().catch(fail);
 }
 
 function removeDebt(id) {
@@ -470,9 +593,9 @@ $("#csv").onclick = () => {
     if (/^[=+\-@]/.test(s) && isNaN(s)) s = "'" + s; // stops Excel running text as a formula
     return `"${s.replace(/"/g, '""')}"`;
   };
-  const rows = [["Date", "Time done", "Recorded at", "Type", "Amount", "Bank change", "Cash change", "Mode", "Category", "Necessary", "Note"],
+  const rows = [["Date", "Time done", "Recorded at", "Type", "Amount", "Bank change", "Cash change", "Mode", "Category", "Necessary", "Note", "My share", "Paid by friend"],
     ...[...txs].sort(sortNewest).map(t => [t.date, t.time, new Date(t.recorded).toLocaleString("en-IN"), t.type, t.amount / 100,
-      effect(t, "Bank") / 100, effect(t, "Cash") / 100, t.mode || "", t.cat || "", t.need || "", t.note])];
+      effect(t, "Bank") / 100, effect(t, "Cash") / 100, t.mode || "", t.cat || "", t.need || "", t.note, t.type === "expense" ? myShare(t) / 100 : "", t.by || ""])];
   download(`money-${today()}.csv`, "\ufeff" + rows.map(r => r.map(cell).join(",")).join("\n"), "text/csv");
 };
 $("#json").onclick = () => download(`money-backup-${today()}.json`, JSON.stringify({ settings, txs, debts }, null, 2), "application/json");
@@ -490,15 +613,19 @@ function render() {
 function renderHistory() {
   const q = $("#search").value.toLowerCase(), f = $("#fneed").value;
   const list = inMonth().filter(t => (!f || t.need === f) &&
-    `${t.note} ${t.cat || "transfer"} ${t.mode || ""}`.toLowerCase().includes(q)).sort(sortNewest);
+    `${t.note} ${t.cat || "transfer"} ${t.mode || ""} ${t.by || ""} ${linked(t.id).map(d => d.person).join(" ")}`.toLowerCase().includes(q)).sort(sortNewest);
   $("#history").innerHTML = list.map(t => {
-    const sign = t.type === "transfer" ? "" : (effect(t, account(t.mode)) < 0 ? "- " : "+ ");
+    const sign = t.type === "transfer" || t.by ? "" : t.type === "expense" || effect(t, account(t.mode)) < 0 ? "- " : "+ ";
+    const friends = linked(t.id);
+    const split = t.by ? `${t.by} paid. Balance not changed.`
+      : friends.length ? `Your share ${fmt(myShare(t))} · To get back ${fmt(t.amount - myShare(t))} from ${friends.map(d => d.person).join(", ")}` : "";
     const title = t.type === "transfer" ? (t.to === "Bank" ? "Cash to Bank" : "Bank to Cash") : t.cat;
     const needText = t.need ? (t.need === "yes" ? " · Necessary" : " · Unnecessary") : "";
     const canEdit = ["expense", "income", "transfer"].includes(t.type);
     return `<div class="card">
       <div class="between"><b>${esc(title)}</b><b>${sign}${fmt(t.amount)}</b></div>
       <div>${esc(t.note)}</div>
+      ${split ? `<div class="small">${esc(split)}</div>` : ""}
       <div class="small">${esc(t.date)}${t.time ? " " + esc(t.time) : ""}${t.mode ? " · " + esc(t.mode) : ""}${needText}</div>
       <div class="small">Recorded ${new Date(t.recorded).toLocaleString("en-IN")}${t.edited ? " · edited" : ""}</div>
       <div class="actions">${canEdit ? `<button data-edit="${t.id}">Edit</button>` : ""}<button data-del="${t.id}">Delete</button></div>
@@ -518,20 +645,23 @@ function breakdown(title, list, key) {
 
 function renderMonth() {
   const list = inMonth(), start = month() + "-01";
-  const spent = list.filter(t => t.type === "expense"), got = list.filter(t => t.type === "income");
+  const spent = list.filter(t => t.type === "expense").map(t => ({ ...t, paid: t.by ? 0 : t.amount, amount: myShare(t) })).filter(t => t.amount > 0),
+    got = list.filter(t => t.type === "income");
   const sum = a => a.reduce((s, t) => s + t.amount, 0);
   const net = f => list.filter(f).reduce((s, t) => s + effect(t, "Bank") + effect(t, "Cash"), 0);
   const opening = balance("Bank", start) + balance("Cash", start);
+  const paid = -net(t => t.type === "expense");
   const loans = net(t => t.type === "loan"), adj = net(t => t.type === "adjust");
   const line = (a, b) => `<div class="between"><span>${a}</span><span>${b}</span></div>`;
   let html = `<div class="card">
     ${line("Opening balance", fmt(opening))}
     ${line("+ Received", fmt(sum(got)))}
-    ${line("- Spent", fmt(sum(spent)))}
-    ${line("Lending / borrowing", fmt(loans))}
+    ${line("- Paid from my account", fmt(paid))}
+    ${line("Lending / paybacks", fmt(loans))}
     ${line("Adjustments", fmt(adj))}
-    ${line("<b>Closing balance</b>", "<b>" + fmt(opening + sum(got) - sum(spent) + loans + adj) + "</b>")}
-  </div>`;
+    ${line("<b>Closing balance</b>", "<b>" + fmt(opening + sum(got) - paid + loans + adj) + "</b>")}
+  </div>
+  <div class="card">${line("My own spending", fmt(sum(spent)))}</div>`;
   if (settings.budget) {
     const left = settings.budget - sum(spent);
     html += `<div class="card">${line("Budget " + fmt(settings.budget), left >= 0 ? fmt(left) + " left" : fmt(-left) + " over")}
@@ -539,7 +669,7 @@ function renderMonth() {
   }
   html += breakdown("Spending by category", spent, "cat");
   html += breakdown("Necessary vs unnecessary", spent.map(t => ({ ...t, n: t.need === "yes" ? "Necessary" : "Unnecessary" })), "n");
-  html += breakdown("Spending by mode", spent, "mode");
+  html += breakdown("Spending by mode", spent.map(t => ({ ...t, mode: t.mode || "Friend paid" })), "mode");
   $("#summary").innerHTML = html;
 }
 
@@ -554,7 +684,7 @@ function renderDebts() {
       <div class="actions">
         ${d.left > 0 ? `<button data-settle="${d.id}">${d.dir === "owed" ? "Got money" : "I paid"}</button>` : ""}
         ${d.left > 0 && d.dir === "owed" ? `<button data-remind="${d.id}">Copy reminder</button>` : ""}
-        <button data-deldebt="${d.id}">Delete</button>
+        ${d.txId ? `<span class="small">From a spend. Edit it in History.</span>` : `<button data-deldebt="${d.id}">Delete</button>`}
       </div></div>`).join("");
 }
 
@@ -570,7 +700,7 @@ document.addEventListener("click", e => {
   if (!b) return;
   const x = b.dataset;
   if (x.edit) edit(x.edit);
-  if (x.del && confirm("Delete this entry?")) deleteDoc(ref("tx", x.del)).catch(fail);
+  if (x.del) removeTx(x.del);
   if (x.settle) settle(x.settle);
   if (x.deldebt) removeDebt(x.deldebt);
   if (x.remind) {
