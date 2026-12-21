@@ -63,7 +63,6 @@
     <button data-tab="add">Add</button>
     <button data-tab="list">History</button>
     <button data-tab="month">Month</button>
-    <button data-tab="people">People</button>
     <button data-tab="more">More</button>
   </nav>
 
@@ -77,10 +76,11 @@
       </div>
       <div id="whoBox">
         <label>Who paid?</label>
-        <div class="row">
+        <div class="row" style="flex-wrap:wrap">
           <button type="button" data-who="me">Only for me</button>
           <button type="button" data-who="others">I paid for others</button>
           <button type="button" data-who="friend">Friend paid for me</button>
+          <button type="button" data-who="owes">Already owes me</button>
         </div>
       </div>
       <label id="amountLabel">Amount (₹)</label><input id="amount" type="number" inputmode="decimal" step="0.01" min="0.01" required>
@@ -95,8 +95,8 @@
       </div>
 
       <div id="friendBox">
-        <label>Who paid for you?</label><input id="payer" placeholder="Friend's name" maxlength="60">
-        <div class="small" style="margin-top:4px">Your balance stays the same. This is added to what you owe.</div>
+        <label id="payerLabel">Who paid for you?</label><input id="payer" placeholder="Friend's name" maxlength="60">
+        <div class="small" id="payerHint" style="margin-top:4px"></div>
       </div>
 
       <div id="splitBox">
@@ -115,6 +115,7 @@
         <div class="row">
           <button type="button" data-need="yes">Necessary</button>
           <button type="button" data-need="no">Unnecessary</button>
+          <button type="button" data-need="none">None</button>
         </div>
       </div>
 
@@ -130,13 +131,14 @@
         <div><label>Date</label><input id="date" type="date" required></div>
         <div><label>Time done (optional)</label><input id="time" type="time"></div>
       </div>
-      <label>Note (optional)</label><input id="note" maxlength="200">
+      <label id="noteLabel">Note (optional)</label><input id="note" maxlength="200">
 
       <div class="row" style="margin-top:14px">
         <button id="save">Save</button>
         <button type="button" id="cancel" class="fit hide">Cancel</button>
       </div>
     </form>
+    <div id="debts"></div>
   </section>
 
   <!-- HISTORY -->
@@ -147,6 +149,7 @@
         <option value="">All</option>
         <option value="yes">Necessary</option>
         <option value="no">Unnecessary</option>
+        <option value="none">None</option>
       </select>
     </div>
     <input id="search" placeholder="Search note, category, mode" style="margin-top:8px">
@@ -157,29 +160,6 @@
   <section data-page="month">
     <input type="month" class="monthpick">
     <div id="summary"></div>
-  </section>
-
-  <!-- PEOPLE -->
-  <section data-page="people">
-    <form id="debtform">
-      <div class="row">
-        <select id="ddir">
-          <option value="owed">They owe me</option>
-          <option value="owe">I owe them</option>
-        </select>
-        <input id="dperson" placeholder="Name" required maxlength="60">
-      </div>
-      <label>Amount (₹)</label><input id="damount" type="number" inputmode="decimal" step="0.01" min="0.01" required>
-      <label>Why</label><input id="dwhy" required maxlength="200">
-      <div class="row">
-        <div><label>Date</label><input id="ddate" type="date" required></div>
-        <div><label>Due date (optional)</label><input id="ddue" type="date"></div>
-      </div>
-      <label><input type="checkbox" id="dmoved"> Also change my balance (cash was lent or borrowed just now)</label>
-      <select id="dmode" class="hide"></select>
-      <button style="width:100%;margin-top:12px">Add</button>
-    </form>
-    <div id="debts"></div>
   </section>
 
   <!-- MORE -->
@@ -337,7 +317,6 @@ function options(sel, list) {
 function fillSettings() {
   options($("#cat"), settings.cats);
   options($("#mode"), settings.modes);
-  options($("#dmode"), settings.modes);
   $("#openBank").value = settings.openBank / 100;
   $("#openCash").value = settings.openCash / 100;
   $("#budget").value = settings.budget ? settings.budget / 100 : "";
@@ -354,7 +333,6 @@ $$(".monthpick").forEach(i => {
   i.value = today().slice(0, 7);
   i.onchange = () => { $$(".monthpick").forEach(o => o.value = i.value || today().slice(0, 7)); render(); };
 });
-$("#ddate").value = today();
 $("#search").oninput = () => render();
 $("#fneed").onchange = () => render();
 
@@ -372,10 +350,17 @@ function setWho(w) {
   who = w;
   const w2 = type === "expense" ? w : "me";
   $$("[data-who]").forEach(b => b.classList.toggle("on", b.dataset.who === w));
+  const owes = w2 === "owes";
+  show($("#notTransfer"), type !== "transfer" && !owes);
+  show($("#needBox"), type === "expense" && !owes);
   show($("#modeBox"), w2 !== "friend");
-  show($("#friendBox"), w2 === "friend");
+  show($("#friendBox"), w2 === "friend" || owes);
+  $("#payerLabel").textContent = owes ? "Who owes you?" : "Who paid for you?";
+  $("#payerHint").textContent = owes ? "For money they owed you before. Balance changes only when they pay."
+    : "Your balance stays the same. This is added to what you owe.";
+  $("#noteLabel").textContent = owes ? "Why?" : "Note (optional)";
   show($("#splitBox"), w2 === "others");
-  $("#amountLabel").textContent = w2 === "others" ? "Total you paid (₹)" : w2 === "friend" ? "Your share that you owe (₹)" : "Amount (₹)";
+  $("#amountLabel").textContent = w2 === "others" ? "Total you paid (₹)" : w2 === "friend" ? "Your share that you owe (₹)" : owes ? "Amount they owe you (₹)" : "Amount (₹)";
   if (w2 === "others" && !shareRows().length) addShare();
   showMyShare();
 }
@@ -431,6 +416,7 @@ function resetForm() {
   $("#date").value = today();
   $("#save").textContent = "Save";
   show($("#cancel"), false);
+  show($('[data-who="owes"]'), true);
   $("#payer").value = ""; $("#shares").innerHTML = ""; who = "me";
   setType("expense"); setNeed("yes");
 }
@@ -443,6 +429,15 @@ $("#txform").onsubmit = e => {
   const t = { type, amount, date: $("#date").value, time: $("#time").value, note: $("#note").value.trim(),
               recorded: editing ? editing.recorded : Date.now() };
   if (editing) t.edited = Date.now();
+  if (type === "expense" && who === "owes") {
+    const person = $("#payer").value.trim();
+    if (!person || !t.note) return alert("Enter their name and why they owe you");
+    put("debts", newId(), { dir: "owed", person, amount, why: t.note, date: t.date, time: t.time, due: "", recorded: t.recorded });
+    resetForm();
+    $("#save").textContent = "Saved ✓";
+    setTimeout(() => { if (!editing) $("#save").textContent = "Save"; }, 1500);
+    return;
+  }
   const id = editing ? editing.id : newId();
   const w = type === "expense" ? who : "me";
   if (type === "transfer") t.to = $("#dir").value;
@@ -506,27 +501,11 @@ function edit(id) {
   }
   $("#save").textContent = "Update";
   show($("#cancel"), true);
+  show($('[data-who="owes"]'), false); // an existing spend can't turn into an old debt
   tab("add"); scrollTo(0, 0);
 }
 
 // ---------- people ----------
-$("#dmoved").onchange = e => show($("#dmode"), e.target.checked);
-$("#debtform").onsubmit = e => {
-  e.preventDefault();
-  const d = { dir: $("#ddir").value, person: $("#dperson").value.trim(), amount: toPaise($("#damount").value),
-              why: $("#dwhy").value.trim(), date: $("#ddate").value, due: $("#ddue").value, recorded: Date.now() };
-  if (d.amount <= 0) return alert("Enter an amount above 0");
-  const id = newId(), batch = writeBatch(db);
-  batch.set(ref("debts", id), d);
-  if ($("#dmoved").checked) batch.set(ref("tx", newId()), {
-    type: "loan", role: "give", debtId: id, sign: d.dir === "owed" ? -1 : 1, amount: d.amount,
-    mode: $("#dmode").value, cat: d.dir === "owed" ? "Lent" : "Borrowed",
-    note: `${d.person}: ${d.why}`, date: d.date, time: "", recorded: Date.now()
-  });
-  batch.commit().catch(fail);
-  $("#dperson").value = $("#damount").value = $("#dwhy").value = $("#ddue").value = "";
-};
-
 function settle(id) {
   const d = debts.find(x => x.id === id), left = d.amount - paidOn(d);
   const input = prompt(`Amount ${d.dir === "owed" ? "received from" : "paid to"} ${d.person}`, left / 100);
@@ -620,7 +599,7 @@ function renderHistory() {
     const split = t.by ? `${t.by} paid. Balance not changed.`
       : friends.length ? `Your share ${fmt(myShare(t))} · To get back ${fmt(t.amount - myShare(t))} from ${friends.map(d => d.person).join(", ")}` : "";
     const title = t.type === "transfer" ? (t.to === "Bank" ? "Cash to Bank" : "Bank to Cash") : t.cat;
-    const needText = t.need ? (t.need === "yes" ? " · Necessary" : " · Unnecessary") : "";
+    const needText = t.need === "yes" ? " · Necessary" : t.need === "no" ? " · Unnecessary" : "";
     const canEdit = ["expense", "income", "transfer"].includes(t.type);
     return `<div class="card">
       <div class="between"><b>${esc(title)}</b><b>${sign}${fmt(t.amount)}</b></div>
@@ -668,19 +647,19 @@ function renderMonth() {
       <div class="bar"><i style="width:${Math.min(100, sum(spent) / settings.budget * 100)}%"></i></div></div>`;
   }
   html += breakdown("Spending by category", spent, "cat");
-  html += breakdown("Necessary vs unnecessary", spent.map(t => ({ ...t, n: t.need === "yes" ? "Necessary" : "Unnecessary" })), "n");
+  html += breakdown("Necessary vs unnecessary", spent.map(t => ({ ...t, n: t.need === "yes" ? "Necessary" : t.need === "no" ? "Unnecessary" : "None" })), "n");
   html += breakdown("Spending by mode", spent.map(t => ({ ...t, mode: t.mode || "Friend paid" })), "mode");
   $("#summary").innerHTML = html;
 }
 
 function renderDebts() {
-  const rows = debts.map(d => ({ ...d, left: d.amount - paidOn(d) }))
-    .sort((a, b) => (a.left <= 0) - (b.left <= 0) || b.recorded - a.recorded);
-  $("#debts").innerHTML = rows.map(d => `<div class="card">
+  const rows = debts.map(d => ({ ...d, left: d.amount - paidOn(d) })).filter(d => d.left > 0)
+    .sort((a, b) => b.recorded - a.recorded);
+  $("#debts").innerHTML = (rows.length ? "<h2>Pending money</h2>" : "") + rows.map(d => `<div class="card">
       <div class="between"><b>${esc(d.person)}</b><b>${fmt(Math.max(d.left, 0))}</b></div>
       <div>${esc(d.why)}</div>
       <div class="small">${d.dir === "owed" ? "Owes me" : "I owe"} ${fmt(d.amount)} · ${esc(d.date)}${d.due ? " · due " + esc(d.due) : ""}
-      ${d.left <= 0 ? " · SETTLED" : d.due && d.due < today() ? " · OVERDUE" : ""}</div>
+${d.time ? " " + esc(d.time) : ""} · recorded ${new Date(d.recorded).toLocaleString("en-IN")}</div>
       <div class="actions">
         ${d.left > 0 ? `<button data-settle="${d.id}">${d.dir === "owed" ? "Got money" : "I paid"}</button>` : ""}
         ${d.left > 0 && d.dir === "owed" ? `<button data-remind="${d.id}">Copy reminder</button>` : ""}
