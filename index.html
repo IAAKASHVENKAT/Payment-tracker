@@ -152,7 +152,17 @@
         <option value="none">None</option>
       </select>
     </div>
-    <input id="search" placeholder="Search note, category, mode" style="margin-top:8px">
+    <select id="ftype" style="margin-top:8px">
+      <option value="">All types</option>
+      <option value="expense">My expenses</option>
+      <option value="lent">Lending (they owe me)</option>
+      <option value="owe">I owe</option>
+      <option value="income">Received</option>
+      <option value="payback">Paybacks</option>
+      <option value="transfer">Transfers</option>
+    </select>
+    <input id="search" placeholder="Search name, note, category, mode" style="margin-top:8px">
+    <div class="small" id="ftotal" style="margin-top:8px"></div>
     <div id="history"></div>
   </section>
 
@@ -334,7 +344,7 @@ $$(".monthpick").forEach(i => {
   i.onchange = () => { $$(".monthpick").forEach(o => o.value = i.value || today().slice(0, 7)); render(); };
 });
 $("#search").oninput = () => render();
-$("#fneed").onchange = () => render();
+$("#fneed").onchange = $("#ftype").onchange = () => render();
 
 // ---------- add / edit ----------
 function setType(t) {
@@ -589,25 +599,59 @@ function render() {
   renderHistory(); renderMonth(); renderDebts(); renderLists();
 }
 
+// Which group an entry belongs to in History
+function kind(t) {
+  if (t.type === "loan") return "payback";
+  if (t.type === "expense") return t.by ? "owe" : linked(t.id).length ? "lent" : "expense";
+  return t.type; // income, transfer or adjust
+}
+const status = list => {
+  const left = list.reduce((s, d) => s + d.amount - paidOn(d), 0);
+  return left > 0 ? `Pending ${fmt(left)}` : "Settled";
+};
+
 function renderHistory() {
-  const q = $("#search").value.toLowerCase(), f = $("#fneed").value;
-  const list = inMonth().filter(t => (!f || t.need === f) &&
-    `${t.note} ${t.cat || "transfer"} ${t.mode || ""} ${t.by || ""} ${linked(t.id).map(d => d.person).join(" ")}`.toLowerCase().includes(q)).sort(sortNewest);
+  const q = $("#search").value.toLowerCase(), f = $("#fneed").value, ft = $("#ftype").value;
+
+  const fromTx = txs.filter(t => t.role !== "give").map(t => {
+    const k = kind(t), friends = linked(t.id);
+    const names = friends.map(d => d.person).join(", ");
+    const item = { ...t, kind: k, value: t.amount, del: `data-del="${t.id}"`,
+      canEdit: ["expense", "income", "transfer"].includes(t.type),
+      title: t.type === "transfer" ? (t.to === "Bank" ? "Cash to Bank" : "Bank to Cash") : t.cat,
+      sign: k === "transfer" || k === "owe" ? "" : k === "expense" || k === "lent" || effect(t, account(t.mode)) < 0 ? "- " : "+ ",
+      detail: "" };
+    if (k === "lent") {
+      item.title = "Lending";
+      item.value = t.amount - myShare(t);
+      item.detail = `Lent ${fmt(item.value)} to ${names} · Your share ${fmt(myShare(t))}${myShare(t) ? " (" + t.cat + ")" : ""} · ${status(friends)}`;
+    }
+    if (k === "owe") {
+      item.title = "I owe";
+      item.detail = `${t.by} paid for you (${t.cat}). Balance not changed. · ${status(friends)}`;
+    }
+    return item;
+  });
+
+  // Records with no spend behind them, such as "Already owes me"
+  const fromDebts = debts.filter(d => !d.txId).map(d => ({ ...d, kind: d.dir === "owed" ? "lent" : "owe",
+    title: d.dir === "owed" ? "Lending" : "I owe", value: d.amount, sign: "", note: d.why, canEdit: false,
+    del: `data-deldebt="${d.id}"`, detail: `${d.person} · ${status([d])}` }));
+
+  const list = [...fromTx, ...fromDebts].filter(t => t.date.startsWith(month()) &&
+    (!ft || t.kind === ft) && (!f || t.need === f) &&
+    `${t.title} ${t.note} ${t.detail} ${t.cat || ""} ${t.mode || ""}`.toLowerCase().includes(q)).sort(sortNewest);
+
+  $("#ftotal").textContent = ft && list.length ? `${list.length} entries · Total ${fmt(list.reduce((s, t) => s + t.value, 0))}` : "";
   $("#history").innerHTML = list.map(t => {
-    const sign = t.type === "transfer" || t.by ? "" : t.type === "expense" || effect(t, account(t.mode)) < 0 ? "- " : "+ ";
-    const friends = linked(t.id);
-    const split = t.by ? `${t.by} paid. Balance not changed.`
-      : friends.length ? `Your share ${fmt(myShare(t))} · To get back ${fmt(t.amount - myShare(t))} from ${friends.map(d => d.person).join(", ")}` : "";
-    const title = t.type === "transfer" ? (t.to === "Bank" ? "Cash to Bank" : "Bank to Cash") : t.cat;
     const needText = t.need === "yes" ? " · Necessary" : t.need === "no" ? " · Unnecessary" : "";
-    const canEdit = ["expense", "income", "transfer"].includes(t.type);
     return `<div class="card">
-      <div class="between"><b>${esc(title)}</b><b>${sign}${fmt(t.amount)}</b></div>
+      <div class="between"><b>${esc(t.title)}</b><b>${t.sign}${fmt(t.amount)}</b></div>
       <div>${esc(t.note)}</div>
-      ${split ? `<div class="small">${esc(split)}</div>` : ""}
+      ${t.detail ? `<div class="small">${esc(t.detail)}</div>` : ""}
       <div class="small">${esc(t.date)}${t.time ? " " + esc(t.time) : ""}${t.mode ? " · " + esc(t.mode) : ""}${needText}</div>
       <div class="small">Recorded ${new Date(t.recorded).toLocaleString("en-IN")}${t.edited ? " · edited" : ""}</div>
-      <div class="actions">${canEdit ? `<button data-edit="${t.id}">Edit</button>` : ""}<button data-del="${t.id}">Delete</button></div>
+      <div class="actions">${t.canEdit ? `<button data-edit="${t.id}">Edit</button>` : ""}<button ${t.del}>Delete</button></div>
     </div>`;
   }).join("") || `<p class="small">Nothing here yet.</p>`;
 }
