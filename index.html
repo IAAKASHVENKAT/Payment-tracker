@@ -441,6 +441,7 @@ $("#txform").onsubmit = e => {
   const t = { type, amount, date: $("#date").value, time: $("#time").value, note: $("#note").value.trim(),
               recorded: editing ? editing.recorded : Date.now() };
   if (editing) t.edited = Date.now();
+  if (editing?.role === "extra") Object.assign(t, { role: "extra", debtId: editing.debtId, pair: editing.pair || "" });
   if (type === "expense" && who === "owes") {
     const person = $("#payer").value.trim();
     if (!person || !t.note) return alert("Enter their name and why they owe you");
@@ -457,7 +458,7 @@ $("#txform").onsubmit = e => {
   if (type === "expense") t.need = need;
 
   // who owes whom because of this entry
-  let people = [];
+  let people = [], extras = [];
   if (w === "friend") {
     t.by = $("#payer").value.trim();
     if (!t.by) return alert("Enter your friend's name");
@@ -470,7 +471,18 @@ $("#txform").onsubmit = e => {
       return { id: r.dataset.id || newId(), dir: "owed", person: n.value.trim(), amount: toPaise(a.value) };
     });
     if (!people.length || people.some(p => !p.person || p.amount <= 0)) return alert("Fill in each friend's name and amount");
-    if (people.reduce((s, p) => s + p.amount, 0) > amount) return alert("Friends' amounts are more than the total");
+    let over = people.reduce((s, p) => s + p.amount, 0) - amount;
+    if (over > 0) {
+      if (!confirm(`Friends' amounts are ${fmt(over)} more than you paid. Have you already received this extra? OK saves it as money received.`)) return;
+      for (const p of [...people].reverse()) {
+        const cut = Math.min(over, p.amount - 1);
+        if (cut <= 0) continue;
+        p.amount -= cut; over -= cut;
+        extras.push({ type: "income", role: "extra", debtId: p.id, amount: cut, mode: t.mode, cat: "Extra received",
+          note: `${p.person}: extra for ${t.note || t.cat}`, date: today(), time: "", recorded: Date.now() });
+        if (!over) break;
+      }
+    }
   }
   const olds = linked(id);
   const broken = olds.find(o => paidOn(o) > 0 && !people.some(p => p.id === o.id && p.dir === o.dir && p.amount >= paidOn(o)));
@@ -478,6 +490,7 @@ $("#txform").onsubmit = e => {
 
   const batch = writeBatch(db);
   batch.set(ref("tx", id), t);
+  extras.forEach(x => batch.set(ref("tx", newId()), x));
   olds.filter(o => !people.some(p => p.id === o.id)).forEach(o => batch.delete(ref("debts", o.id)));
   people.forEach(({ id: pid, ...p }) => {
     const old = olds.find(o => o.id === pid);
@@ -523,22 +536,28 @@ function settle(id) {
   const input = prompt(`Amount ${d.dir === "owed" ? "received from" : "paid to"} ${d.person}`, left / 100);
   if (input === null) return;
   const amount = toPaise(input);
-  if (!(amount > 0 && amount <= left)) return alert(`Enter an amount up to ${fmt(left)}`);
+  if (!(amount > 0)) return alert("Enter an amount above 0");
+  const extra = Math.max(amount - left, 0), got = d.dir === "owed";
+  if (extra && !confirm(`That is ${fmt(extra)} more than pending. Save ${fmt(left)} as payback and ${fmt(extra)} as extra ${got ? "received" : "paid"}?`)) return;
   const m = prompt(`Payment mode (${settings.modes.join(", ")})`, "UPI");
   if (m === null) return;
   const mode = settings.modes.find(x => x.toLowerCase() === m.trim().toLowerCase());
   if (!mode) return alert("That mode is not in your list");
-  put("tx", newId(), { type: "loan", role: "repay", debtId: id, sign: d.dir === "owed" ? 1 : -1, amount, mode,
-    cat: d.dir === "owed" ? "Got back" : "Paid back", note: `${d.person}: ${d.why}`,
-    date: today(), time: "", recorded: Date.now() });
+  const pair = newId(), batch = writeBatch(db), base = { debtId: id, pair, mode, date: today(), time: "" };
+  batch.set(ref("tx", newId()), { ...base, type: "loan", role: "repay", sign: got ? 1 : -1, amount: amount - extra,
+    cat: got ? "Got back" : "Paid back", note: `${d.person}: ${d.why}`, recorded: Date.now() });
+  if (extra) batch.set(ref("tx", newId()), { ...base, type: got ? "income" : "expense", role: "extra", amount: extra,
+    cat: got ? "Extra received" : "Extra paid", need: got ? "" : "none", note: `${d.person}: extra for ${d.why}`, recorded: Date.now() });
+  batch.commit().catch(fail);
 }
 
 function removeTx(id) {
-  const mine = linked(id);
+  const mine = linked(id), pair = txs.find(t => t.id === id)?.pair;
   const repaid = mine.some(d => paidOn(d) > 0);
-  if (!confirm(mine.length ? `Delete this entry and its People records${repaid ? " AND their repayments" : ""}?` : "Delete this entry?")) return;
+  if (!confirm(mine.length ? `Delete this entry and its People records${repaid ? " AND their repayments" : ""}?` : pair && txs.filter(t => t.pair === pair).length > 1 ? "Delete this payback and its extra amount?" : "Delete this entry?")) return;
   const batch = writeBatch(db);
   batch.delete(ref("tx", id));
+  if (pair) txs.filter(t => t.pair === pair).forEach(t => batch.delete(ref("tx", t.id)));
   mine.forEach(d => {
     batch.delete(ref("debts", d.id));
     txs.filter(t => t.debtId === d.id).forEach(t => batch.delete(ref("tx", t.id)));
